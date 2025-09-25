@@ -130,10 +130,114 @@ spatPlot3D(star,
            color_as_factor = TRUE, # make these values categorical
            save_param = list(save_name = "1_d_nr_feats_categorical")
 )
+# saved additional plots from exploring the plotly html
 
 # This plot suggests that in this dataset, "nr_feats" below 27 can be a 
 # proxy for technical artefacts. Furthermore, turning off the visibility of 
 # cells with more than 27 feature species highlights that cells with fewer 
 # detections are only found at the edges of the dataset. Cells with detection 
 # sensitivity issues are found to wrap around the z max and x min faces.
+
+# start with filtering
+filterCombinations(star,
+                   expression_thresholds = c(1, 2),
+                   feat_det_in_min_cells = c(20000, 20000, 30000),
+                   min_det_feats_per_cell = c(10, 20, 25),
+                   save_param = list(
+                     save_name = '2_a_filter_combs',
+                     base_height = 5,
+                     base_width = 8
+                   )
+)
+
+# remove the zero count cells
+# the other peripheral cells still have information to be gleaned
+
+dim(star)
+
+star <- filterGiotto(star,
+                     expression_threshold = 1,
+                     feat_det_in_min_cells = 1,
+                     min_det_feats_per_cell = 10
+)
+
+# normalization and scaling
+
+# normalization method that changes counts information into a percentage of the
+# full expression of the cell, which is then log2 transformed
+star <- processExpression(star, normParam("default"), expression_values = "raw")
+# adds a "normalized" slot in the object
+
+# this adds a scaled slot to the object
+star <- processExpression(star, scaleParam("default"), expression_values = "normalized")
+# "first scale feats and then cells"
+
+# refresh the stats based on the normalized values (which is the default)
+star <- addStatistics(star, expression_values = "normalized")
+
+spatPlot3D(star,
+           point_size = 2,
+           cell_color = "total_expr",
+           color_as_factor = FALSE,
+           save_param = list(save_name = "3_splot_cube")
+)
+
+# this scales it so that each axis is the actual value
+spatPlot3D(star,
+           point_size = 2,
+           cell_color = "total_expr",
+           color_as_factor = FALSE,
+           axis_scale = "real",
+           save_param = list(save_name = "3_splot_real")
+)
+
+# pull out features metadata created by addStatistics
+features_meta <- fDataDT(star)
+
+# create a plot to look at the features with high and low percentgages
+spatFeatPlot3D(star,
+               feats = c(
+                 "Slc17a7", # 100%
+                 "Egr1", # 97.9%
+                 "Sst", # 95.0%
+                 "Vip" # 88.5%
+               ),
+               point_size = 1,
+               save_param = list(save_name = "3_c_sfp3d")
+)
+# It turns out yes, the artefacts that we see on the z max and x min faces 
+# are feature specific. Slc17a7 which has 100% feature presence in the dataset 
+# show no technical artefacts, while Egr1 has a clear sensitivity issue at z max 
+# and Sst and Vip show issues at x min.
+
+# you can make adjustments to these cells using regression and impoutation, 
+# but for brevity in this example we will just drop them
+# and redoing the normalization
+
+star$technical <- star$nr_feats < 27 # add a logical column "technical" to metadata
+
+star <- subset(star, subset = technical == FALSE) # remove the "technical" marked cells
+
+# repeat normalization and scaling for new expression space
+star <- processExpression(star, normParam("default"), expression_values = "raw")
+star <- processExpression(star, scaleParam("default"), expression_values = "normalized")
+star <- addStatistics(star, expression_values = "normalized") # update stats
+
+spatFeatPlot3D(star,
+               feats = c(
+                 "Slc17a7", # 100%
+                 "Egr1", # 97.9%
+                 "Sst", # 95.0%
+                 "Vip" # 88.5%
+               ),
+               point_size = 1,
+               expression_values = "normalized",
+               save_param = list(save_name = "3_e_filter_technical")
+)
+
+# plots look better!
+
+
+
+
 
