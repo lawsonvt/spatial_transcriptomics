@@ -237,7 +237,207 @@ spatFeatPlot3D(star,
 
 # plots look better!
 
+# update features metadata
+features_meta <- fDataDT(star)
 
+# Dimension reduction and clustering
+
+# typically, we select features (highly variable features) for dimension reduction
+# But since there are only 28, no need
+
+star <- runPCA(star,
+               feats_to_use = NULL, # usually this would default to "hvf", which we skipped.
+)
+
+
+screePlot(star, save_param = list(save_name = "4_scree"))
+# based on looking at these plots, select 15 as a good number for dimensions
+# for creating the UMAP
+
+star <- runUMAP(star,
+                dimensions_to_use = 1:15,
+                n_components = 3 # make 3D UMAP
+)
+
+# create UMAP plots
+dimPlot3D(star,
+          save_param = list(save_name = "5_umap_3d")
+)
+# now in 2 dimensions!
+dimPlot2D(star,
+          save_param = list(save_name = "5_umap_2d")
+)
+
+# Clustering
+
+star <- createNearestNetwork(star, dimensions = 1:15)
+
+# Now that we have a nearest neighbor network, we can perform Leiden clustering.
+# The resolution parameter allows us to control how granular the clustering is,
+# with higher values preferring more clusters and a smaller value splitting 
+#the data up less. 
+#The resolution is a param that needs to be optimized for the clustering.
+
+lres <- 0.2 # value determined through testing
+lname <- sprintf("leiden_%s", as.character(lres))
+star <- doLeidenCluster(star, resolution = lres, name = lname)
+
+plotUMAP_3D(star,
+            cell_color = lname, 
+            show_center_label = FALSE,
+            save_param = list(save_name = "6_a_umap_leiden")
+)
+
+plotUMAP_2D(star,
+            cell_color = lname, 
+            show_center_label = FALSE,
+            save_param = list(save_name = "6_a_umap_leiden.2d")
+)
+
+spatPlot3D(star,
+           cell_color = lname,
+           cell_color_code = RColorBrewer::brewer.pal(5, "Set1"),
+           save_param = list(save_name = "6_b_splot_leiden")
+)
+
+spatPlot3D(star,
+           cell_color = lname,
+           axis_scale = "real",
+           cell_color_code = RColorBrewer::brewer.pal(5, "Set1"),
+           save_param = list(save_name = "6_b_splot_leiden.real")
+)
+
+spatPlot2D(star,
+           cell_color = lname,
+           cell_color_code = RColorBrewer::brewer.pal(5, "Set1"),
+           save_param = list(save_name = "6_b_splot_leiden.2D")
+)
+
+# Differential Expression
+
+markers = findMarkers_one_vs_all(star,
+                                 method = "scran",
+                                 expression_values = "normalized",
+                                 cluster_column = lname,
+                                 min_feats = 5
+)
+# sort scran results on ranking (how well a feature serves as a positive marker)
+data.table::setorder(markers, "ranking")
+
+# select the 2 highest ranked markers by leiden cluster
+top_markers <- markers[, head(.SD, 2), by = "cluster"]
+
+# violinplot
+violinPlot(star,
+           feats = unique(top_markers$feats),
+           cluster_column = lname,
+           strip_position = "right", 
+           save_param = list(save_name = "7_vplot")
+)
+
+# heatmap
+plotMetaDataHeatmap(star,
+                    expression_values = "scaled",
+                    metadata_cols = lname,
+                    save_param = list(save_name = "8_heatmap")
+)
+
+excit_feats <- c("Slc17a7", "Rasgrf2", "Rorb", "Cux2", "Pcp4", "Sema3e")
+inhib_feats <- c("Gad1", "Sst", "Pvalb", "Vip", "Calb2", "Cck", "Npy", "Reln")
+glial_feats <- c("Gja1", "Ctss", "Mbp", "Flt1")
+
+GiottoVisuals::ridgePlot(star,
+          feats = excit_feats,
+          expression_values = "normalized", 
+          scale_axis = "pseudo_log",
+          group_by = lname,
+          title = "leiden cluster - excitatory",
+          save_param = list(
+            base_height = 5,
+            base_width = 11,
+            save_name = "9_a_ridge_excite"
+          )
+)
+
+GiottoVisuals::ridgePlot(star,
+          feats = inhib_feats,
+          expression_values = "normalized", 
+          scale_axis = "pseudo_log",
+          group_by = lname,
+          title = "leiden cluster - inhibitory",
+          save_param = list(
+            base_height = 5,
+            base_width = 11,
+            save_name = "9_b_ridge_inhib"
+          )
+)
+
+GiottoVisuals::ridgePlot(star,
+          feats = glial_feats,
+          expression_values = "normalized", 
+          scale_axis = "pseudo_log",
+          group_by = lname,
+          title = "leiden cluster - glial",
+          save_param = list(
+            base_height = 5,
+            base_width = 11,
+            save_name = "9_c_ridge_glial"
+          )
+)
+
+# set up metafeature definition table
+mfeat_table <- data.frame(
+  clus = c(
+    rep("excitatory", length(excit_feats)),
+    rep("inhibitory", length(inhib_feats)),
+    rep("glial", length(glial_feats))
+  ),
+  feat = c(excit_feats, inhib_feats, glial_feats)
+)
+
+star <- createMetafeats(star,
+                        feat_clusters = mfeat_table,
+                        name = "neuro_sigs" # what to name the metafeature results
+)
+
+spatPlot3D(star,
+           cell_color = "excitatory",
+           spat_enr_names = "neuro_sigs",
+           color_as_factor = FALSE,
+           gradient_style = "sequential",
+           save_param = list(save_name = "10_a_excit_metafeat")
+)
+spatPlot3D(star,
+           cell_color = "inhibitory",
+           spat_enr_names = "neuro_sigs",
+           color_as_factor = FALSE,
+           gradient_style = "sequential",
+           save_param = list(save_name = "10_b_inhib_metafeat")
+)
+spatPlot3D(star,
+           cell_color = "glial",
+           spat_enr_names = "neuro_sigs",
+           color_as_factor = FALSE,
+           gradient_style = "sequential",
+           save_param = list(save_name = "10_c_glial_metafeat")
+)
+
+# Cell annotation
+# CC is corpus callosum
+types <- c("L2-L4", "L5-L6", "CC", "interneuron", "L1")
+names(types) <- seq.int(5)
+
+star <- annotateGiotto(star,
+                       annotation_vector = types,
+                       cluster_column = lname,
+                       name = "cell_types"
+)
+
+plotUMAP_3D(star,
+            cell_color = "cell_types", 
+            show_center_label = FALSE,
+            save_param = list(save_name = "10_a_umap_leiden.cell_names")
+)
 
 
 
