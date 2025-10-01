@@ -436,8 +436,16 @@ star <- annotateGiotto(star,
 plotUMAP_3D(star,
             cell_color = "cell_types", 
             show_center_label = FALSE,
+            cell_color_code = RColorBrewer::brewer.pal(5, "Set1"),
             save_param = list(save_name = "10_a_umap_leiden.cell_names")
 )
 
+spatPlot3D(star,
+           cell_color = "cell_types",
+           axis_scale = "real",
+           cell_color_code = RColorBrewer::brewer.pal(5, "Set1"),
+           save_param = list(save_name = "10_b_splot_leiden.cell_names_real")
+)
 
+star_se <- giottoToSpatialExperiment(star)
 
